@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CISA & Cybersecurity Feed</title>
+  <style>
+    :root {
+      --bg: transparent;
+      --card-bg: rgba(255, 255, 255, 0.05);
+      --card-hover: rgba(255, 255, 255, 0.1);
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --border: rgba(255, 255, 255, 0.1);
+      --cisa-bg: rgba(239, 68, 68, 0.2);
+      --cisa-text: #fca5a5;
+      --news-bg: rgba(59, 130, 246, 0.2);
+      --news-text: #93c5fd;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 10px;
+      font-size: 13px;
+      line-height: 1.4;
+    }
+
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 8px;
+      margin-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .title {
+      font-weight: 700;
+      font-size: 14px;
+      letter-spacing: 0.3px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #22c55e;
+      display: inline-block;
+    }
+
+    .updated {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .feed-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .item {
+      display: block;
+      text-decoration: none;
+      color: inherit;
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 10px;
+      transition: background 0.15s ease;
+    }
+
+    .item:hover {
+      background: var(--card-hover);
+    }
+
+    .meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 4px;
+      font-size: 11px;
+    }
+
+    .badge {
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-weight: 600;
+      text-transform: uppercase;
+      font-size: 10px;
+      letter-spacing: 0.4px;
+    }
+
+    .badge.cisa { background: var(--cisa-bg); color: var(--cisa-text); }
+    .badge.news { background: var(--news-bg); color: var(--news-text); }
+
+    .date { color: var(--muted); }
+
+    .headline {
+      font-weight: 500;
+      color: var(--text);
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .status {
+      text-align: center;
+      color: var(--muted);
+      padding: 20px 10px;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="title"><span class="dot"></span> Security Alerts &amp; News</div>
+    <div class="updated" id="updated">Loading...</div>
+  </div>
+  <div class="feed-list" id="feed">
+    <div class="status">Fetching latest advisories...</div>
+  </div>
+
+  <script>
+    const FEEDS = [
+      { name: "CISA", type: "cisa", url: "https://www.cisa.gov/cybersecurity-advisories/all.xml" },
+      { name: "BleepingComputer", type: "news", url: "https://www.bleepingcomputer.com/feed/" }
+    ];
+
+    const MAX_ITEMS = 12;
+    const REFRESH_MS = 15 * 60 * 1000; // 15 minutes
+
+    function timeAgo(dateStr) {
+      const diff = Math.floor((Date.now() - new Date(dateStr.replace(" ", "T") + "Z")) / 1000);
+      if (isNaN(diff) || diff < 60) return "Just now";
+      if (diff < 3600) return Math.floor(diff / 60) + "m ago";
+      if (diff < 86400) return Math.floor(diff / 3600) + "h ago";
+      return Math.floor(diff / 86400) + "d ago";
+    }
+
+    async function fetchFeed(feed) {
+      const endpoint = "https://api.rss2json.com/v1/api.json?rss_url=" + encodeURIComponent(feed.url);
+      const res = await fetch(endpoint);
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      if (data.status !== "ok") throw new Error("Feed error");
+      return data.items.map(item => ({
+        source: feed.name,
+        type: feed.type,
+        title: item.title,
+        link: item.link,
+        pubDate: item.pubDate
+      }));
+    }
+
+    async function loadFeeds() {
+      const feedEl = document.getElementById("feed");
+      const updatedEl = document.getElementById("updated");
+
+      try {
+        const results = await Promise.allSettled(FEEDS.map(fetchFeed));
+        const items = results
+          .filter(r => r.status === "fulfilled")
+          .flatMap(r => r.value)
+          .sort((a, b) => new Date(b.pubDate) - new Date(a.pubDate))
+          .slice(0, MAX_ITEMS);
+
+        if (!items.length) {
+          feedEl.innerHTML = '<div class="status">Unable to load feeds right now. Retrying soon...</div>';
+          return;
+        }
+
+        feedEl.innerHTML = items.map(item => `
+          <a class="item" href="${item.link}" target="_blank" rel="noopener noreferrer">
+            <div class="meta">
+              <span class="badge ${item.type}">${item.source}</span>
+              <span class="date">${timeAgo(item.pubDate)}</span>
+            </div>
+            <div class="headline">${item.title}</div>
+          </a>
+        `).join("");
+
+        const now = new Date();
+        updatedEl.textContent = "Updated " + now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      } catch (err) {
+        feedEl.innerHTML = '<div class="status">Error loading feed.</div>';
+      }
+    }
+
+    loadFeeds();
+    setInterval(loadFeeds, REFRESH_MS);
+  </script>
+</body>
+</html>
